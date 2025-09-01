@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -31,13 +32,18 @@ export function AuthForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="w-full max-w-md p-8 space-y-6 bg-card rounded-lg border shadow-lg">
+    <div className="min-h-screen flex items-center justify-center bg-background relative p-4">
+      {/* Theme toggle in top-right corner */}
+      <div className="absolute top-3 right-3 md:top-4 md:right-4">
+        <ThemeToggle />
+      </div>
+      
+      <div className="w-full max-w-md p-6 md:p-8 space-y-6 bg-card/80 backdrop-blur-lg rounded-xl border shadow-xl">
         <div className="text-center">
-          <h1 className="text-2xl font-bold">
+          <h1 className="text-xl md:text-2xl font-bold">
             {isSignUp ? 'Create Account' : 'Sign In'}
           </h1>
-          <p className="text-muted-foreground mt-2">
+          <p className="text-muted-foreground mt-2 text-sm md:text-base">
             {isSignUp 
               ? 'Create an account to start using the Kanban board'
               : 'Sign in to your account to access your boards'

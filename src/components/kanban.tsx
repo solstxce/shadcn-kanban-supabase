@@ -423,7 +423,8 @@ export function KanbanBoard({
   return (
     <div
       className={cn(
-        'flex h-full flex-grow items-start gap-x-2 overflow-x-auto py-1',
+        'flex h-full flex-grow items-start gap-x-3 md:gap-x-4 overflow-x-auto py-1 px-1',
+        'scrollbar-thin scrollbar-track-transparent scrollbar-thumb-border',
         className,
       )}
       ref={ref}
@@ -460,7 +461,7 @@ export type KanbanBoardColumnProps = {
 };
 
 export const kanbanBoardColumnClassNames =
-  'w-64 flex-shrink-0 rounded-lg border flex flex-col border-border bg-sidebar py-2 max-h-full';
+  'w-72 sm:w-80 md:w-64 flex-shrink-0 rounded-lg border flex flex-col border-border bg-sidebar py-2 max-h-full';
 
 export function KanbanBoardColumn({
   className,
@@ -475,6 +476,8 @@ export function KanbanBoardColumn({
   return (
     <section
       aria-labelledby={`column-${columnId}-title`}
+      data-column-id={columnId}
+      data-drop-target="column"
       className={cn(
         kanbanBoardColumnClassNames,
         isDropTarget && 'border-primary',
@@ -718,25 +721,22 @@ export function KanbanBoardCard({
   ref,
   ...props
 }: ComponentProps<'button'> & KanbanBoardCardProps) {
-  const [isDragging, setIsDragging] = useState(false);
   const { draggableDescribedById, onDragStart } = useDndEvents();
 
   return (
     <button
+      ref={ref}
       aria-describedby={draggableDescribedById}
       aria-roledescription="draggable"
       className={cn(
         kanbanBoardCardClassNames,
         'focus-visible:ring-ring inline-flex w-full cursor-grab touch-manipulation flex-col gap-1 focus-visible:ring-1 focus-visible:outline-none',
-        isDragging
-          ? 'cursor-grabbing active:cursor-grabbing'
-          : 'group relative',
+        'group relative',
         isActive && 'rotate-1 transform shadow-lg',
         className,
       )}
       draggable
       onDragStart={event => {
-        setIsDragging(true);
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData(
           DATA_TRANSFER_TYPES.CARD,
@@ -748,9 +748,8 @@ export function KanbanBoardCard({
         onDragStart(data.id);
       }}
       onDragEnd={() => {
-        setIsDragging(false);
+        // Drag end is handled by drop targets
       }}
-      ref={ref}
       {...props}
     />
   );

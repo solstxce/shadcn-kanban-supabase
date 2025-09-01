@@ -11,9 +11,12 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useJsLoaded } from '@/hooks/use-js-loaded';
+import { usePressHold } from '@/hooks/use-press-hold';
 import { useAuth } from '@/contexts/AuthContext';
 import { DatabaseService } from '@/services/database';
 import { EditableTitle } from '@/components/editable-title';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { ColumnSelector } from '@/components/column-selector';
 import type { Board } from '@/lib/supabase';
 import type {
   KanbanBoardCircleColor,
@@ -82,33 +85,44 @@ function UserHeader({ board, onUpdateBoardTitle }: UserHeaderProps) {
   const { user, signOut } = useAuth();
 
   return (
-    <div className="flex items-center justify-between p-4 border-b bg-card">
-      {board ? (
-        <EditableTitle
-          title={board.title}
-          onSave={onUpdateBoardTitle}
-          className="text-xl font-semibold"
-          placeholder="Enter board title"
-        />
-      ) : (
-        <h1 className="text-xl font-semibold">Loading...</h1>
-      )}
-      
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <UserIcon className="h-4 w-4" />
-          {user?.email}
+    <div className="sticky top-0 z-50 p-3 md:p-4">
+      <div className="mx-auto max-w-7xl">
+        <div className="flex items-center justify-between p-3 md:p-4 bg-card/80 backdrop-blur-lg border rounded-xl shadow-lg">
+          {/* Left side - Board title */}
+          <div className="flex-1 min-w-0">
+            {board ? (
+              <EditableTitle
+                title={board.title}
+                onSave={onUpdateBoardTitle}
+                className="text-lg md:text-xl font-semibold truncate"
+                placeholder="Enter board title"
+              />
+            ) : (
+              <h1 className="text-lg md:text-xl font-semibold">Loading...</h1>
+            )}
+          </div>
+          
+          {/* Right side - User actions */}
+          <div className="flex items-center gap-1 md:gap-2 ml-2">
+            {/* User email - hidden on small screens */}
+            <div className="hidden sm:flex items-center gap-2 text-sm text-muted-foreground">
+              <UserIcon className="h-4 w-4" />
+              <span className="max-w-[150px] md:max-w-none truncate">{user?.email}</span>
+            </div>
+            
+            <ThemeToggle />
+            
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={signOut}
+              className="gap-1 md:gap-2 text-xs md:text-sm"
+            >
+              <LogOutIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </Button>
+          </div>
         </div>
-        
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={signOut}
-          className="gap-2"
-        >
-          <LogOutIcon className="h-4 w-4" />
-          Sign Out
-        </Button>
       </div>
     </div>
   );
@@ -119,6 +133,10 @@ export function MyKanbanBoard() {
   const [board, setBoard] = useState<Board | null>(null);
   const [columns, setColumns] = useState<Column[]>([]);
   const [loading, setLoading] = useState(true);
+  
+  // Column selector state
+  const [columnSelectorOpen, setColumnSelectorOpen] = useState(false);
+  const [selectedCard, setSelectedCard] = useState<{ card: Card; currentColumnId: string } | null>(null);
 
   // Scroll to the right when a new column is added.
   const scrollContainerReference = useRef<HTMLDivElement>(null);
@@ -332,6 +350,26 @@ export function MyKanbanBoard() {
     }).catch(console.error);
   }
 
+  // Column selector handlers
+  function handleCardPressHold(card: Card, currentColumnId: string) {
+    setSelectedCard({ card, currentColumnId });
+    setColumnSelectorOpen(true);
+  }
+
+  function handleColumnSelect(columnId: string) {
+    if (selectedCard) {
+      // Move card to the beginning of the selected column
+      handleMoveCardToColumn(columnId, 0, selectedCard.card);
+    }
+    setColumnSelectorOpen(false);
+    setSelectedCard(null);
+  }
+
+  function handleColumnSelectorClose() {
+    setColumnSelectorOpen(false);
+    setSelectedCard(null);
+  }
+
   function handleUpdateCardTitle(cardId: string, cardTitle: string) {
     DatabaseService.updateCard(cardId, { title: cardTitle }).then(() => {
       setColumns(previousColumns =>
@@ -530,13 +568,15 @@ export function MyKanbanBoard() {
 
   if (loading) {
     return (
-      <div className="h-screen flex flex-col">
+      <div className="min-h-screen bg-background">
         <UserHeader board={board} onUpdateBoardTitle={handleUpdateBoardTitle} />
-        <div className="flex-1 p-4">
-          <div className="flex gap-4">
-            {[1, 2, 3].map((i) => (
-              <KanbanBoardColumnSkeleton key={i} />
-            ))}
+        <div className="px-3 md:px-4 pb-4">
+          <div className="mx-auto max-w-7xl">
+            <div className="flex gap-3 md:gap-4 overflow-x-auto pb-4">
+              {[1, 2, 3].map((i) => (
+                <KanbanBoardColumnSkeleton key={i} />
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -544,40 +584,57 @@ export function MyKanbanBoard() {
   }
 
   return (
-    <div className="h-screen flex flex-col">
+    <div className="min-h-screen bg-background">
       <UserHeader board={board} onUpdateBoardTitle={handleUpdateBoardTitle} />
-      <div className="flex-1 overflow-hidden p-4">
-        <KanbanBoard ref={scrollContainerReference}>
-          {columns.map(column =>
-            jsLoaded ? (
-              <MyKanbanBoardColumn
-                activeCardId={activeCardId}
-                column={column}
-                key={column.id}
-                onAddCard={handleAddCard}
-                onCardBlur={handleCardBlur}
-                onCardKeyDown={handleCardKeyDown}
-                onDeleteCard={handleDeleteCard}
-                onDeleteColumn={handleDeleteColumn}
-                onMoveCardToColumn={handleMoveCardToColumn}
-                onUpdateCardTitle={handleUpdateCardTitle}
-                onUpdateColumnTitle={handleUpdateColumnTitle}
-              />
+      <div className="px-3 md:px-4 pb-4">
+        <div className="mx-auto max-w-7xl">
+          <KanbanBoard ref={scrollContainerReference}>
+            {columns.map(column =>
+              jsLoaded ? (
+                <MyKanbanBoardColumn
+                  activeCardId={activeCardId}
+                  column={column}
+                  key={column.id}
+                  onAddCard={handleAddCard}
+                  onCardBlur={handleCardBlur}
+                  onCardKeyDown={handleCardKeyDown}
+                  onDeleteCard={handleDeleteCard}
+                  onDeleteColumn={handleDeleteColumn}
+                  onMoveCardToColumn={handleMoveCardToColumn}
+                  onUpdateCardTitle={handleUpdateCardTitle}
+                  onUpdateColumnTitle={handleUpdateColumnTitle}
+                  onCardPressHold={handleCardPressHold}
+                />
+              ) : (
+                <KanbanBoardColumnSkeleton key={column.id} />
+              ),
+            )}
+
+            {/* Add a new column */}
+            {jsLoaded ? (
+              <MyNewKanbanBoardColumn onAddColumn={handleAddColumn} />
             ) : (
-              <KanbanBoardColumnSkeleton key={column.id} />
-            ),
-          )}
+              <Skeleton className="h-9 w-10.5 flex-shrink-0" />
+            )}
 
-          {/* Add a new column */}
-          {jsLoaded ? (
-            <MyNewKanbanBoardColumn onAddColumn={handleAddColumn} />
-          ) : (
-            <Skeleton className="h-9 w-10.5 flex-shrink-0" />
-          )}
-
-          <KanbanBoardExtraMargin />
-        </KanbanBoard>
+            <KanbanBoardExtraMargin />
+          </KanbanBoard>
+        </div>
       </div>
+      
+      {/* Column Selector Modal */}
+      <ColumnSelector
+        isOpen={columnSelectorOpen}
+        onClose={handleColumnSelectorClose}
+        onSelect={handleColumnSelect}
+        columns={columns.map(col => ({
+          id: col.id,
+          title: col.title,
+          color: `hsl(var(--kanban-board-circle-${col.color}))`
+        }))}
+        currentColumnId={selectedCard?.currentColumnId}
+        cardTitle={selectedCard?.card.title}
+      />
     </div>
   );
 }
@@ -593,6 +650,7 @@ function MyKanbanBoardColumn({
   onMoveCardToColumn,
   onUpdateCardTitle,
   onUpdateColumnTitle,
+  onCardPressHold,
 }: {
   activeCardId: string;
   column: Column;
@@ -607,6 +665,7 @@ function MyKanbanBoardColumn({
   onMoveCardToColumn: (columnId: string, index: number, card: Card) => void;
   onUpdateCardTitle: (cardId: string, cardTitle: string) => void;
   onUpdateColumnTitle: (columnId: string, columnTitle: string) => void;
+  onCardPressHold?: (card: Card, currentColumnId: string) => void;
 }) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const listReference = useRef<HTMLUListElement>(null);
@@ -758,6 +817,7 @@ function MyKanbanBoardColumn({
               onCardKeyDown={onCardKeyDown}
               onDeleteCard={onDeleteCard}
               onUpdateCardTitle={onUpdateCardTitle}
+              onCardPressHold={() => onCardPressHold?.(card, column.id)}
             />
           </KanbanBoardColumnListItem>
         ))}
@@ -779,6 +839,7 @@ function MyKanbanBoardCard({
   onCardKeyDown,
   onDeleteCard,
   onUpdateCardTitle,
+  onCardPressHold,
 }: {
   card: Card;
   isActive: boolean;
@@ -789,6 +850,7 @@ function MyKanbanBoardCard({
   ) => void;
   onDeleteCard: (cardId: string) => void;
   onUpdateCardTitle: (cardId: string, cardTitle: string) => void;
+  onCardPressHold?: () => void;
 }) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const kanbanBoardCardReference = useRef<HTMLButtonElement>(null);
@@ -797,6 +859,14 @@ function MyKanbanBoardCard({
   const previousIsActiveReference = useRef(isActive);
   // This ref tracks if the card was cancelled via Escape.
   const wasCancelledReference = useRef(false);
+
+  // Press and hold functionality for mobile
+  const pressHold = usePressHold({
+    onPressHold: () => {
+      onCardPressHold?.();
+    },
+    holdDuration: 500, // 500ms hold duration
+  });
 
   useEffect(() => {
     // Maintain focus after the card is picked up and moved.
@@ -885,6 +955,18 @@ function MyKanbanBoardCard({
         }
 
         onCardKeyDown(event, card.id);
+      }}
+      onTouchStart={(event) => {
+        pressHold.handleTouchStart(event.nativeEvent, card, kanbanBoardCardReference.current || undefined);
+      }}
+      onTouchMove={(event) => {
+        pressHold.handleTouchMove(event.nativeEvent);
+      }}
+      onTouchEnd={(event) => {
+        pressHold.handleTouchEnd(event.nativeEvent);
+      }}
+      onTouchCancel={() => {
+        pressHold.handleTouchCancel();
       }}
       ref={kanbanBoardCardReference}
     >

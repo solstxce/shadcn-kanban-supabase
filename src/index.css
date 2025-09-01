@@ -150,6 +150,109 @@
   body {
     @apply bg-background text-foreground;
   }
+  
+  /* Custom scrollbar styles */
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+  
+  .scrollbar-track-transparent {
+    scrollbar-color: rgba(0, 0, 0, 0.1) transparent;
+  }
+  
+  .scrollbar-thumb-border {
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+  
+  /* Webkit scrollbar styles for better browser support */
+  .scrollbar-thin::-webkit-scrollbar {
+    height: 6px;
+    width: 6px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 3px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--border) / 0.8);
+  }
+
+  /* Mobile touch improvements */
+  @media (max-width: 768px) {
+    .scrollbar-thin::-webkit-scrollbar {
+      display: none;
+    }
+    
+    .scrollbar-thin {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    
+    /* Improve touch targets for mobile */
+    button {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    
+    /* Better touch feedback */
+    [draggable="true"] {
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    
+    /* Mobile drag visual feedback */
+    .mobile-drag-preview {
+      pointer-events: none !important;
+      z-index: 9999 !important;
+      position: fixed !important;
+      opacity: 0.8 !important;
+      transform: rotate(3deg) !important;
+      transition: none !important;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2) !important;
+      user-select: none !important;
+    }
+    
+    .mobile-drag-source {
+      opacity: 0.5 !important;
+      transform: scale(0.95) !important;
+      transition: opacity 0.2s ease, transform 0.2s ease !important;
+    }
+    
+    /* Prevent touch callouts during drag */
+    .mobile-drag-active {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      -khtml-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    
+    /* Better touch targets */
+    button[aria-roledescription="draggable"] {
+      min-height: 44px;
+      touch-action: none;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    
+    /* Press and hold feedback */
+    button[aria-roledescription="draggable"]:active {
+      transform: scale(0.98);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+  }
+  
   :root {
     --color-kanban-board-circle-blue: var(--kanban-board-circle-blue);
     --color-kanban-board-circle-cyan: var(--kanban-board-circle-cyan);
