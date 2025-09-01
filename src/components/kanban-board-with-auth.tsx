@@ -6,46 +6,27 @@ import {
   LogOutIcon,
   UserIcon,
 } from 'lucide-react';
-import type { ChangeEvent, FormEvent, KeyboardEvent } from 'react';
-import { useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import type { FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useJsLoaded } from '@/hooks/use-js-loaded';
-import { usePressHold } from '@/hooks/use-press-hold';
 import { useAuth } from '@/contexts/AuthContext';
 import { DatabaseService } from '@/services/database';
 import { EditableTitle } from '@/components/editable-title';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { ColumnSelector } from '@/components/column-selector';
-import type { Board } from '@/lib/supabase';
-import type {
-  KanbanBoardCircleColor,
-  KanbanBoardDropDirection,
-} from '@/components/kanban';
+import type { Board, Card as DBCard, Column as DBColumn } from '@/lib/supabase';
 import {
-  KANBAN_BOARD_CIRCLE_COLORS,
+  KanbanProvider,
   KanbanBoard,
-  KanbanBoardCard,
-  KanbanBoardCardButton,
-  KanbanBoardCardButtonGroup,
-  KanbanBoardCardDescription,
-  KanbanBoardCardTextarea,
-  KanbanBoardColumn,
-  KanbanBoardColumnButton,
-  kanbanBoardColumnClassNames,
-  KanbanBoardColumnFooter,
-  KanbanBoardColumnHeader,
-  KanbanBoardColumnIconButton,
-  KanbanBoardColumnList,
-  KanbanBoardColumnListItem,
-  kanbanBoardColumnListItemClassNames,
-  KanbanBoardColumnSkeleton,
-  KanbanBoardColumnTitle,
-  KanbanBoardExtraMargin,
-  KanbanBoardProvider,
-  KanbanColorCircle,
-  useDndEvents,
-} from '@/components/kanban';
+  KanbanHeader,
+  KanbanCards,
+  KanbanCard,
+} from './dnd-kanban';
+import {
+  KANBAN_BOARD_CIRCLE_COLORS_MAP,
+  KANBAN_BOARD_CIRCLE_COLORS,
+  type KanbanBoardCircleColor,
+} from '@/lib/kanban-constants';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -61,19 +42,24 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  TooltipProvider,
 } from '@/components/ui/tooltip';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 
-// Types
+// Types for our kanban system that work with both dnd-kit and database
 type Card = {
   id: string;
-  title: string;
+  name: string;  // for dnd-kit compatibility (same as title)
+  title: string; // for display
+  column: string; // for dnd-kit compatibility (column id)
 };
 
 type Column = {
   id: string;
-  title: string;
+  name: string;  // for dnd-kit compatibility (same as title)
+  title: string; // for display
   color: KanbanBoardCircleColor;
-  items: Card[];
 };
 
 interface UserHeaderProps {
@@ -85,42 +71,43 @@ function UserHeader({ board, onUpdateBoardTitle }: UserHeaderProps) {
   const { user, signOut } = useAuth();
 
   return (
-    <div className="sticky top-0 z-50 p-3 md:p-4">
+    <div className="sticky top-0 z-50 p-2 sm:p-3 md:p-4">
       <div className="mx-auto max-w-7xl">
-        <div className="flex items-center justify-between p-3 md:p-4 bg-card/80 backdrop-blur-lg border rounded-xl shadow-lg">
+        <div className="flex items-center justify-between p-2 sm:p-3 md:p-4 bg-card/80 backdrop-blur-lg border rounded-xl shadow-lg">
           {/* Left side - Board title */}
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 mr-2">
             {board ? (
               <EditableTitle
                 title={board.title}
                 onSave={onUpdateBoardTitle}
-                className="text-lg md:text-xl font-semibold truncate"
+                className="text-base sm:text-lg md:text-xl font-semibold truncate"
                 placeholder="Enter board title"
               />
             ) : (
-              <h1 className="text-lg md:text-xl font-semibold">Loading...</h1>
+              <h1 className="text-base sm:text-lg md:text-xl font-semibold">Loading...</h1>
             )}
           </div>
-          
-          {/* Right side - User actions */}
-          <div className="flex items-center gap-1 md:gap-2 ml-2">
-            {/* User email - hidden on small screens */}
-            <div className="hidden sm:flex items-center gap-2 text-sm text-muted-foreground">
-              <UserIcon className="h-4 w-4" />
-              <span className="max-w-[150px] md:max-w-none truncate">{user?.email}</span>
-            </div>
-            
+
+          {/* Right side - User menu and theme toggle */}
+          <div className="flex items-center gap-1 sm:gap-2">
             <ThemeToggle />
-            
-            <Button 
-              variant="outline" 
-              size="sm" 
-              onClick={signOut}
-              className="gap-1 md:gap-2 text-xs md:text-sm"
-            >
-              <LogOutIcon className="h-4 w-4" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="px-2 sm:px-3">
+                  <UserIcon className="h-4 w-4" />
+                  <span className="ml-1 sm:ml-2 hidden sm:inline-block text-sm truncate max-w-20 md:max-w-32">
+                    {user?.email}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>My Account</DropdownMenuLabel>
+                <DropdownMenuItem onClick={signOut}>
+                  <LogOutIcon className="mr-2 h-4 w-4" />
+                  Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
@@ -128,33 +115,23 @@ function UserHeader({ board, onUpdateBoardTitle }: UserHeaderProps) {
   );
 }
 
-export function MyKanbanBoard() {
+export default function AuthKanbanBoard() {
   const { user } = useAuth();
   const [board, setBoard] = useState<Board | null>(null);
   const [columns, setColumns] = useState<Column[]>([]);
+  const [cards, setCards] = useState<Card[]>([]);
   const [loading, setLoading] = useState(true);
-  
-  // Column selector state
-  const [columnSelectorOpen, setColumnSelectorOpen] = useState(false);
-  const [selectedCard, setSelectedCard] = useState<{ card: Card; currentColumnId: string } | null>(null);
+  const jsLoaded = useJsLoaded();
 
-  // Scroll to the right when a new column is added.
-  const scrollContainerReference = useRef<HTMLDivElement>(null);
-
-  function scrollRight() {
-    if (scrollContainerReference.current) {
-      scrollContainerReference.current.scrollLeft =
-        scrollContainerReference.current.scrollWidth;
-    }
-  }
-
-  // Load data from Supabase
+  // Load data on mount
   useEffect(() => {
     if (!user) return;
 
     const loadData = async () => {
       try {
-        // Get or create board
+        setLoading(true);
+        
+        // Get or create the user's board
         let userBoard = await DatabaseService.getBoard(user.id);
         if (!userBoard) {
           userBoard = await DatabaseService.createBoard({
@@ -164,43 +141,59 @@ export function MyKanbanBoard() {
         }
         setBoard(userBoard);
 
+        // Load columns and cards
         const [dbColumns, dbCards] = await Promise.all([
           DatabaseService.getColumns(userBoard.id),
           DatabaseService.getCards(user.id),
         ]);
 
-        // Group cards by column
-        const cardsByColumn = dbCards.reduce((acc, card) => {
-          if (!acc[card.column_id]) acc[card.column_id] = [];
-          acc[card.column_id].push({
-            id: card.id,
-            title: card.title,
-          });
-          return acc;
-        }, {} as Record<string, Card[]>);
-
-        // Transform to local format
-        const transformedColumns: Column[] = dbColumns.map((col) => ({
+        // Transform columns for dnd-kit compatibility
+        const transformedColumns: Column[] = dbColumns.map((col: DBColumn) => ({
           id: col.id,
+          name: col.title,
           title: col.title,
           color: col.color as KanbanBoardCircleColor,
-          items: cardsByColumn[col.id] || [],
+        }));
+
+        // Transform cards for dnd-kit compatibility
+        const transformedCards: Card[] = dbCards.map((card: DBCard) => ({
+          id: card.id,
+          name: card.title,
+          title: card.title,
+          column: card.column_id,
         }));
 
         setColumns(transformedColumns);
+        setCards(transformedCards);
+
+        // If no columns exist, create default ones
+        if (transformedColumns.length === 0) {
+          const defaultColumns = [
+            { title: 'To Do', color: 'blue' as KanbanBoardCircleColor },
+            { title: 'In Progress', color: 'yellow' as KanbanBoardCircleColor },
+            { title: 'Done', color: 'green' as KanbanBoardCircleColor },
+          ];
+
+          const createdColumns = [];
+          for (let i = 0; i < defaultColumns.length; i++) {
+            const newColumn = await DatabaseService.createColumn({
+              title: defaultColumns[i].title,
+              color: defaultColumns[i].color,
+              position: i,
+              board_id: userBoard.id,
+              user_id: user.id,
+            });
+            createdColumns.push({
+              id: newColumn.id,
+              name: newColumn.title,
+              title: newColumn.title,
+              color: newColumn.color as KanbanBoardCircleColor,
+            });
+          }
+          setColumns(createdColumns);
+        }
       } catch (error) {
         console.error('Error loading data:', error);
-        // Fallback to default data if there's an error
-        setColumns([
-          {
-            id: 'default-backlog',
-            title: 'Backlog',
-            color: 'primary',
-            items: [
-              { id: 'default-1', title: 'Add your first task!' },
-            ],
-          },
-        ]);
       } finally {
         setLoading(false);
       }
@@ -209,9 +202,25 @@ export function MyKanbanBoard() {
     loadData();
   }, [user]);
 
-  /*
-  Board logic
-  */
+  // Handle data changes from drag and drop
+  const handleDataChange = async (newCards: Card[]) => {
+    setCards(newCards);
+    
+    // Update positions in database
+    try {
+      const updatePromises = newCards.map((card) => {
+        const cardsInColumn = newCards.filter(c => c.column === card.column);
+        const positionInColumn = cardsInColumn.indexOf(card);
+        return DatabaseService.updateCard(card.id, {
+          column_id: card.column,
+          position: positionInColumn,
+        });
+      });
+      await Promise.all(updatePromises);
+    } catch (error) {
+      console.error('Error updating card positions:', error);
+    }
+  };
 
   const handleUpdateBoardTitle = async (title: string) => {
     if (board && title.trim()) {
@@ -224,357 +233,114 @@ export function MyKanbanBoard() {
     }
   };
 
-  /*
-  Column logic
-  */
-
   const handleAddColumn = async (title?: string) => {
     if (title && user && board) {
       try {
         const newColumn = await DatabaseService.createColumn({
           title,
-          color: KANBAN_BOARD_CIRCLE_COLORS[columns.length] ?? 'primary',
+          color: KANBAN_BOARD_CIRCLE_COLORS[columns.length % KANBAN_BOARD_CIRCLE_COLORS.length] ?? 'primary',
           position: columns.length,
           board_id: board.id,
           user_id: user.id,
         });
 
-        flushSync(() => {
-          setColumns(previousColumns => [
-            ...previousColumns,
-            {
-              id: newColumn.id,
-              title: newColumn.title,
-              color: newColumn.color as KanbanBoardCircleColor,
-              items: [],
-            },
-          ]);
-        });
+        setColumns(prev => [
+          ...prev,
+          {
+            id: newColumn.id,
+            name: newColumn.title,
+            title: newColumn.title,
+            color: newColumn.color as KanbanBoardCircleColor,
+          },
+        ]);
       } catch (error) {
         console.error('Error adding column:', error);
       }
     }
-
-    scrollRight();
   };
 
-  function handleDeleteColumn(columnId: string) {
-    DatabaseService.deleteColumn(columnId).then(() => {
-      flushSync(() => {
-        setColumns(previousColumns =>
-          previousColumns.filter(column => column.id !== columnId),
-        );
-      });
-      scrollRight();
-    }).catch(console.error);
-  }
+  const handleDeleteColumn = async (columnId: string) => {
+    try {
+      await DatabaseService.deleteColumn(columnId);
+      setColumns(prev => prev.filter(col => col.id !== columnId));
+      setCards(prev => prev.filter(card => card.column !== columnId));
+    } catch (error) {
+      console.error('Error deleting column:', error);
+    }
+  };
 
-  function handleUpdateColumnTitle(columnId: string, title: string) {
-    DatabaseService.updateColumn(columnId, { title }).then(() => {
-      setColumns(previousColumns =>
-        previousColumns.map(column =>
-          column.id === columnId ? { ...column, title } : column,
-        ),
+  const handleUpdateColumnTitle = async (columnId: string, title: string) => {
+    try {
+      await DatabaseService.updateColumn(columnId, { title });
+      setColumns(prev =>
+        prev.map(col =>
+          col.id === columnId ? { ...col, title, name: title } : col
+        )
       );
-    }).catch(console.error);
-  }
+    } catch (error) {
+      console.error('Error updating column title:', error);
+    }
+  };
 
-  /*
-  Card logic
-  */
-
-  function handleAddCard(columnId: string, cardContent: string) {
+  const handleAddCard = async (columnId: string, cardContent: string) => {
     if (!user) return;
 
-    const column = columns.find(col => col.id === columnId);
-    if (!column) return;
+    try {
+      const cardsInColumn = cards.filter(card => card.column === columnId);
+      const newCard = await DatabaseService.createCard({
+        title: cardContent,
+        column_id: columnId,
+        position: cardsInColumn.length,
+        user_id: user.id,
+      });
 
-    DatabaseService.createCard({
-      title: cardContent,
-      column_id: columnId,
-      position: column.items.length,
-      user_id: user.id,
-    }).then((newCard) => {
-      setColumns(previousColumns =>
-        previousColumns.map(column =>
-          column.id === columnId
-            ? {
-                ...column,
-                items: [...column.items, { id: newCard.id, title: cardContent }],
-              }
-            : column,
-        ),
+      setCards(prev => [
+        ...prev,
+        {
+          id: newCard.id,
+          name: newCard.title,
+          title: newCard.title,
+          column: columnId,
+        },
+      ]);
+    } catch (error) {
+      console.error('Error adding card:', error);
+    }
+  };
+
+  const handleDeleteCard = async (cardId: string) => {
+    try {
+      await DatabaseService.deleteCard(cardId);
+      setCards(prev => prev.filter(card => card.id !== cardId));
+    } catch (error) {
+      console.error('Error deleting card:', error);
+    }
+  };
+
+  const handleUpdateCardTitle = async (cardId: string, cardTitle: string) => {
+    try {
+      await DatabaseService.updateCard(cardId, { title: cardTitle });
+      setCards(prev =>
+        prev.map(card =>
+          card.id === cardId
+            ? { ...card, title: cardTitle, name: cardTitle }
+            : card
+        )
       );
-    }).catch(console.error);
-  }
-
-  function handleDeleteCard(cardId: string) {
-    DatabaseService.deleteCard(cardId).then(() => {
-      setColumns(previousColumns =>
-        previousColumns.map(column =>
-          column.items.some(card => card.id === cardId)
-            ? { ...column, items: column.items.filter(({ id }) => id !== cardId) }
-            : column,
-        ),
-      );
-    }).catch(console.error);
-  }
-
-  function handleMoveCardToColumn(columnId: string, index: number, card: Card) {
-    DatabaseService.moveCard(card.id, columnId, index).then(() => {
-      setColumns(previousColumns =>
-        previousColumns.map(column => {
-          if (column.id === columnId) {
-            // Remove the card from the column (if it exists) before reinserting it.
-            const updatedItems = column.items.filter(({ id }) => id !== card.id);
-            return {
-              ...column,
-              items: [
-                // Items before the insertion index.
-                ...updatedItems.slice(0, index),
-                // Insert the card.
-                card,
-                // Items after the insertion index.
-                ...updatedItems.slice(index),
-              ],
-            };
-          } else {
-            // Remove the card from other columns.
-            return {
-              ...column,
-              items: column.items.filter(({ id }) => id !== card.id),
-            };
-          }
-        }),
-      );
-    }).catch(console.error);
-  }
-
-  // Column selector handlers
-  function handleCardPressHold(card: Card, currentColumnId: string) {
-    setSelectedCard({ card, currentColumnId });
-    setColumnSelectorOpen(true);
-  }
-
-  function handleColumnSelect(columnId: string) {
-    if (selectedCard) {
-      // Move card to the beginning of the selected column
-      handleMoveCardToColumn(columnId, 0, selectedCard.card);
+    } catch (error) {
+      console.error('Error updating card title:', error);
     }
-    setColumnSelectorOpen(false);
-    setSelectedCard(null);
-  }
+  };
 
-  function handleColumnSelectorClose() {
-    setColumnSelectorOpen(false);
-    setSelectedCard(null);
-  }
-
-  function handleUpdateCardTitle(cardId: string, cardTitle: string) {
-    DatabaseService.updateCard(cardId, { title: cardTitle }).then(() => {
-      setColumns(previousColumns =>
-        previousColumns.map(column =>
-          column.items.some(card => card.id === cardId)
-            ? {
-                ...column,
-                items: column.items.map(card =>
-                  card.id === cardId ? { ...card, title: cardTitle } : card,
-                ),
-              }
-            : column,
-        ),
-      );
-    }).catch(console.error);
-  }
-
-  /*
-  Moving cards with the keyboard.
-  */
-  const [activeCardId, setActiveCardId] = useState<string>('');
-  const originalCardPositionReference = useRef<{
-    columnId: string;
-    cardIndex: number;
-  } | null>(null);
-  const { onDragStart, onDragEnd, onDragCancel, onDragOver } = useDndEvents();
-
-  // This helper returns the appropriate overId after a card is placed.
-  // If there's another card below, return that card's id, otherwise return the column's id.
-  function getOverId(column: Column, cardIndex: number): string {
-    if (cardIndex < column.items.length - 1) {
-      return column.items[cardIndex + 1].id;
-    }
-
-    return column.id;
-  }
-
-  // Find column and index for a given card.
-  function findCardPosition(cardId: string): {
-    columnIndex: number;
-    cardIndex: number;
-  } {
-    for (const [columnIndex, column] of columns.entries()) {
-      const cardIndex = column.items.findIndex(c => c.id === cardId);
-
-      if (cardIndex !== -1) {
-        return { columnIndex, cardIndex };
-      }
-    }
-
-    return { columnIndex: -1, cardIndex: -1 };
-  }
-
-  function moveActiveCard(
-    cardId: string,
-    direction: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown',
-  ) {
-    const { columnIndex, cardIndex } = findCardPosition(cardId);
-    if (columnIndex === -1 || cardIndex === -1) return;
-
-    const card = columns[columnIndex].items[cardIndex];
-
-    let newColumnIndex = columnIndex;
-    let newCardIndex = cardIndex;
-
-    switch (direction) {
-      case 'ArrowUp': {
-        newCardIndex = Math.max(cardIndex - 1, 0);
-
-        break;
-      }
-      case 'ArrowDown': {
-        newCardIndex = Math.min(
-          cardIndex + 1,
-          columns[columnIndex].items.length - 1,
-        );
-
-        break;
-      }
-      case 'ArrowLeft': {
-        newColumnIndex = Math.max(columnIndex - 1, 0);
-        // Keep same cardIndex if possible, or if out of range, insert at end
-        newCardIndex = Math.min(
-          newCardIndex,
-          columns[newColumnIndex].items.length,
-        );
-
-        break;
-      }
-      case 'ArrowRight': {
-        newColumnIndex = Math.min(columnIndex + 1, columns.length - 1);
-        newCardIndex = Math.min(
-          newCardIndex,
-          columns[newColumnIndex].items.length,
-        );
-
-        break;
-      }
-    }
-
-    // Perform state update in flushSync to ensure immediate state update.
-    flushSync(() => {
-      handleMoveCardToColumn(columns[newColumnIndex].id, newCardIndex, card);
-    });
-
-    // Find the card's new position and announce it.
-    const { columnIndex: updatedColumnIndex, cardIndex: updatedCardIndex } =
-      findCardPosition(cardId);
-    const overId = getOverId(columns[updatedColumnIndex], updatedCardIndex);
-
-    onDragOver(cardId, overId);
-  }
-
-  function handleCardKeyDown(
-    event: KeyboardEvent<HTMLButtonElement>,
-    cardId: string,
-  ) {
-    const { key } = event;
-
-    if (activeCardId === '' && key === ' ') {
-      // Pick up the card.
-      event.preventDefault();
-      setActiveCardId(cardId);
-      onDragStart(cardId);
-
-      const { columnIndex, cardIndex } = findCardPosition(cardId);
-      originalCardPositionReference.current =
-        columnIndex !== -1 && cardIndex !== -1
-          ? { columnId: columns[columnIndex].id, cardIndex }
-          : null;
-    } else if (activeCardId === cardId) {
-      // Card is already active.
-      if (key === ' ' || key === 'Enter') {
-        event.preventDefault();
-        // Drop the card.
-        flushSync(() => {
-          setActiveCardId('');
-        });
-
-        const { columnIndex, cardIndex } = findCardPosition(cardId);
-        if (columnIndex !== -1 && cardIndex !== -1) {
-          const overId = getOverId(columns[columnIndex], cardIndex);
-          onDragEnd(cardId, overId);
-        } else {
-          // If we somehow can't find the card, just call onDragEnd with cardId.
-          onDragEnd(cardId);
-        }
-
-        originalCardPositionReference.current = null;
-      } else if (key === 'Escape') {
-        event.preventDefault();
-
-        // Cancel the drag.
-        if (originalCardPositionReference.current) {
-          const { columnId, cardIndex } = originalCardPositionReference.current;
-          const {
-            columnIndex: currentColumnIndex,
-            cardIndex: currentCardIndex,
-          } = findCardPosition(cardId);
-
-          // Revert card only if it moved.
-          if (
-            currentColumnIndex !== -1 &&
-            (columnId !== columns[currentColumnIndex].id ||
-              cardIndex !== currentCardIndex)
-          ) {
-            const card = columns[currentColumnIndex].items[currentCardIndex];
-            flushSync(() => {
-              handleMoveCardToColumn(columnId, cardIndex, card);
-            });
-          }
-        }
-
-        onDragCancel(cardId);
-        originalCardPositionReference.current = null;
-
-        setActiveCardId('');
-      } else if (
-        key === 'ArrowLeft' ||
-        key === 'ArrowRight' ||
-        key === 'ArrowUp' ||
-        key === 'ArrowDown'
-      ) {
-        event.preventDefault();
-        moveActiveCard(cardId, key);
-        // onDragOver is called inside moveActiveCard after placement.
-      }
-    }
-  }
-
-  function handleCardBlur() {
-    setActiveCardId('');
-  }
-
-  const jsLoaded = useJsLoaded();
-
-  if (loading) {
+  if (loading || !jsLoaded) {
     return (
       <div className="min-h-screen bg-background">
         <UserHeader board={board} onUpdateBoardTitle={handleUpdateBoardTitle} />
-        <div className="px-3 md:px-4 pb-4">
-          <div className="mx-auto max-w-7xl">
-            <div className="flex gap-3 md:gap-4 overflow-x-auto pb-4">
-              {[1, 2, 3].map((i) => (
-                <KanbanBoardColumnSkeleton key={i} />
+        <div className="px-2 sm:px-4 md:px-6">
+          <div className="overflow-x-auto">
+            <div className="flex gap-4 pb-4 min-w-max">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="w-80 h-96 flex-shrink-0" />
               ))}
             </div>
           </div>
@@ -584,643 +350,355 @@ export function MyKanbanBoard() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <UserHeader board={board} onUpdateBoardTitle={handleUpdateBoardTitle} />
-      <div className="px-3 md:px-4 pb-4">
-        <div className="mx-auto max-w-7xl">
-          <KanbanBoard ref={scrollContainerReference}>
-            {columns.map(column =>
-              jsLoaded ? (
-                <MyKanbanBoardColumn
-                  activeCardId={activeCardId}
-                  column={column}
-                  key={column.id}
-                  onAddCard={handleAddCard}
-                  onCardBlur={handleCardBlur}
-                  onCardKeyDown={handleCardKeyDown}
-                  onDeleteCard={handleDeleteCard}
-                  onDeleteColumn={handleDeleteColumn}
-                  onMoveCardToColumn={handleMoveCardToColumn}
-                  onUpdateCardTitle={handleUpdateCardTitle}
-                  onUpdateColumnTitle={handleUpdateColumnTitle}
-                  onCardPressHold={handleCardPressHold}
-                />
-              ) : (
-                <KanbanBoardColumnSkeleton key={column.id} />
-              ),
-            )}
+    <TooltipProvider>
+      <div className="min-h-screen bg-background">
+        <UserHeader board={board} onUpdateBoardTitle={handleUpdateBoardTitle} />
+        
+        <div className="px-2 sm:px-4 md:px-6">
+          <div className="overflow-x-auto">
+            <div className="pb-4 min-w-max">
+              <KanbanProvider
+                columns={columns}
+                data={cards}
+                onDataChange={handleDataChange}
+                className="flex gap-4 min-w-max"
+              >
+                {(column) => (
+                  <KanbanBoard key={column.id} id={column.id} className="w-80 flex-shrink-0">
+                    <KanbanHeader className="flex items-center justify-between px-3 py-2 border-b">
+                      <ColumnTitleHeader
+                        column={column}
+                        onUpdateColumnTitle={handleUpdateColumnTitle}
+                        onDeleteColumn={handleDeleteColumn}
+                      />
+                    </KanbanHeader>
+                    
+                    <KanbanCards id={column.id} className="flex-1 min-h-0">
+                      {(card) => (
+                        <KanbanCard key={card.id} id={card.id} name={card.name} column={card.column}>
+                          <CardContent
+                            card={card as Card}
+                            onUpdateCardTitle={handleUpdateCardTitle}
+                            onDeleteCard={handleDeleteCard}
+                          />
+                        </KanbanCard>
+                      )}
+                    </KanbanCards>
 
-            {/* Add a new column */}
-            {jsLoaded ? (
-              <MyNewKanbanBoardColumn onAddColumn={handleAddColumn} />
-            ) : (
-              <Skeleton className="h-9 w-10.5 flex-shrink-0" />
-            )}
-
-            <KanbanBoardExtraMargin />
-          </KanbanBoard>
+                    <div className="p-2 border-t">
+                      <NewCardForm
+                        columnId={column.id}
+                        onAddCard={handleAddCard}
+                      />
+                    </div>
+                  </KanbanBoard>
+                )}
+              </KanbanProvider>
+              
+              <div className="inline-block ml-4">
+                <NewColumnForm onAddColumn={handleAddColumn} />
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      
-      {/* Column Selector Modal */}
-      <ColumnSelector
-        isOpen={columnSelectorOpen}
-        onClose={handleColumnSelectorClose}
-        onSelect={handleColumnSelect}
-        columns={columns.map(col => ({
-          id: col.id,
-          title: col.title,
-          color: `hsl(var(--kanban-board-circle-${col.color}))`
-        }))}
-        currentColumnId={selectedCard?.currentColumnId}
-        cardTitle={selectedCard?.card.title}
-      />
-    </div>
+    </TooltipProvider>
   );
 }
 
-function MyKanbanBoardColumn({
-  activeCardId,
-  column,
-  onAddCard,
-  onCardBlur,
-  onCardKeyDown,
-  onDeleteCard,
-  onDeleteColumn,
-  onMoveCardToColumn,
-  onUpdateCardTitle,
-  onUpdateColumnTitle,
-  onCardPressHold,
+// Color circle component
+function ColorCircle({
+  color = 'primary',
+  className,
 }: {
-  activeCardId: string;
+  color?: KanbanBoardCircleColor;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'mr-2 size-2 rounded-full',
+        KANBAN_BOARD_CIRCLE_COLORS_MAP[color],
+        className,
+      )}
+    />
+  );
+}
+
+// Column title component
+function ColumnTitleHeader({
+  column,
+  onUpdateColumnTitle,
+  onDeleteColumn,
+}: {
   column: Column;
-  onAddCard: (columnId: string, cardContent: string) => void;
-  onCardBlur: () => void;
-  onCardKeyDown: (
-    event: KeyboardEvent<HTMLButtonElement>,
-    cardId: string,
-  ) => void;
-  onDeleteCard: (cardId: string) => void;
+  onUpdateColumnTitle: (columnId: string, title: string) => void;
   onDeleteColumn: (columnId: string) => void;
-  onMoveCardToColumn: (columnId: string, index: number, card: Card) => void;
-  onUpdateCardTitle: (cardId: string, cardTitle: string) => void;
-  onUpdateColumnTitle: (columnId: string, columnTitle: string) => void;
-  onCardPressHold?: (card: Card, currentColumnId: string) => void;
 }) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const listReference = useRef<HTMLUListElement>(null);
-  const moreOptionsButtonReference = useRef<HTMLButtonElement>(null);
-  const { onDragCancel, onDragEnd } = useDndEvents();
-
-  function scrollList() {
-    if (listReference.current) {
-      listReference.current.scrollTop = listReference.current.scrollHeight;
-    }
-  }
-
-  function closeDropdownMenu() {
-    flushSync(() => {
-      setIsEditingTitle(false);
-    });
-
-    moreOptionsButtonReference.current?.focus();
-  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const columnTitle = formData.get('columnTitle') as string;
     onUpdateColumnTitle(column.id, columnTitle);
-    closeDropdownMenu();
+    setIsEditingTitle(false);
   }
 
-  function handleDropOverColumn(dataTransferData: string) {
-    const card = JSON.parse(dataTransferData) as Card;
-    onMoveCardToColumn(column.id, 0, card);
-  }
-
-  function handleDropOverListItem(cardId: string) {
+  if (isEditingTitle) {
     return (
-      dataTransferData: string,
-      dropDirection: KanbanBoardDropDirection,
-    ) => {
-      const card = JSON.parse(dataTransferData) as Card;
-      const cardIndex = column.items.findIndex(({ id }) => id === cardId);
-      const currentCardIndex = column.items.findIndex(
-        ({ id }) => id === card.id,
-      );
-
-      const baseIndex = dropDirection === 'top' ? cardIndex : cardIndex + 1;
-      const targetIndex =
-        currentCardIndex !== -1 && currentCardIndex < baseIndex
-          ? baseIndex - 1
-          : baseIndex;
-
-      // Safety check to ensure targetIndex is within bounds
-      const safeTargetIndex = Math.max(
-        0,
-        Math.min(targetIndex, column.items.length),
-      );
-      const overCard = column.items[safeTargetIndex];
-
-      if (card.id === overCard?.id) {
-        onDragCancel(card.id);
-      } else {
-        onMoveCardToColumn(column.id, safeTargetIndex, card);
-        onDragEnd(card.id, overCard?.id || column.id);
-      }
-    };
+      <form className="w-full" onSubmit={handleSubmit}>
+        <Input
+          aria-label="Column title"
+          autoFocus
+          defaultValue={column.title}
+          name="columnTitle"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setIsEditingTitle(false);
+            }
+          }}
+          onBlur={() => setIsEditingTitle(false)}
+          required
+          className="text-sm font-medium"
+        />
+      </form>
+    );
   }
 
   return (
-    <KanbanBoardColumn
-      columnId={column.id}
-      key={column.id}
-      onDropOverColumn={handleDropOverColumn}
-    >
-      <KanbanBoardColumnHeader>
-        {isEditingTitle ? (
-          <form
-            className="w-full"
-            onSubmit={handleSubmit}
-            onBlur={event => {
-              if (!event.currentTarget.contains(event.relatedTarget)) {
-                closeDropdownMenu();
-              }
-            }}
-          >
-            <Input
-              aria-label="Column title"
-              autoFocus
-              defaultValue={column.title}
-              name="columnTitle"
-              onKeyDown={event => {
-                if (event.key === 'Escape') {
-                  closeDropdownMenu();
-                }
-              }}
-              required
-            />
-          </form>
-        ) : (
-          <>
-            <KanbanBoardColumnTitle columnId={column.id}>
-              <KanbanColorCircle color={column.color} />
-              {column.title}
-            </KanbanBoardColumnTitle>
+    <>
+      <h2 className="text-muted-foreground inline-flex items-center text-sm font-medium">
+        <ColorCircle color={column.color} />
+        {column.title}
+      </h2>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <KanbanBoardColumnIconButton ref={moreOptionsButtonReference}>
-                  <MoreHorizontalIcon />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-6 text-muted-foreground">
+            <MoreHorizontalIcon className="size-4" />
+            <span className="sr-only">More options for {column.title}</span>
+          </Button>
+        </DropdownMenuTrigger>
 
-                  <span className="sr-only">
-                    More options for {column.title}
-                  </span>
-                </KanbanBoardColumnIconButton>
-              </DropdownMenuTrigger>
-
-              <DropdownMenuContent align="end">
-                <DropdownMenuLabel>Column</DropdownMenuLabel>
-
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => setIsEditingTitle(true)}>
-                    <PenIcon />
-                    Edit Details
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem
-                    className="text-destructive"
-                    onClick={() => onDeleteColumn(column.id)}
-                  >
-                    <Trash2Icon />
-                    Delete
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        )}
-      </KanbanBoardColumnHeader>
-
-      <KanbanBoardColumnList ref={listReference}>
-        {column.items.map(card => (
-          <KanbanBoardColumnListItem
-            cardId={card.id}
-            key={card.id}
-            onDropOverListItem={handleDropOverListItem(card.id)}
-          >
-            <MyKanbanBoardCard
-              card={card}
-              isActive={activeCardId === card.id}
-              onCardBlur={onCardBlur}
-              onCardKeyDown={onCardKeyDown}
-              onDeleteCard={onDeleteCard}
-              onUpdateCardTitle={onUpdateCardTitle}
-              onCardPressHold={() => onCardPressHold?.(card, column.id)}
-            />
-          </KanbanBoardColumnListItem>
-        ))}
-      </KanbanBoardColumnList>
-
-      <MyNewKanbanBoardCard
-        column={column}
-        onAddCard={onAddCard}
-        scrollList={scrollList}
-      />
-    </KanbanBoardColumn>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Column</DropdownMenuLabel>
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => setIsEditingTitle(true)}>
+              <PenIcon className="size-4" />
+              Edit Details
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="text-destructive"
+              onClick={() => onDeleteColumn(column.id)}
+            >
+              <Trash2Icon className="size-4" />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
 
-function MyKanbanBoardCard({
+// Card component
+function CardContent({
   card,
-  isActive,
-  onCardBlur,
-  onCardKeyDown,
-  onDeleteCard,
   onUpdateCardTitle,
-  onCardPressHold,
+  onDeleteCard,
 }: {
   card: Card;
-  isActive: boolean;
-  onCardBlur: () => void;
-  onCardKeyDown: (
-    event: KeyboardEvent<HTMLButtonElement>,
-    cardId: string,
-  ) => void;
-  onDeleteCard: (cardId: string) => void;
   onUpdateCardTitle: (cardId: string, cardTitle: string) => void;
-  onCardPressHold?: () => void;
+  onDeleteCard: (cardId: string) => void;
 }) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const kanbanBoardCardReference = useRef<HTMLButtonElement>(null);
-  // This ref tracks the previous `isActive` state. It is used to refocus the
-  // card after it was discarded with the keyboard.
-  const previousIsActiveReference = useRef(isActive);
-  // This ref tracks if the card was cancelled via Escape.
-  const wasCancelledReference = useRef(false);
-
-  // Press and hold functionality for mobile
-  const pressHold = usePressHold({
-    onPressHold: () => {
-      onCardPressHold?.();
-    },
-    holdDuration: 500, // 500ms hold duration
-  });
-
-  useEffect(() => {
-    // Maintain focus after the card is picked up and moved.
-    if (isActive && !isEditingTitle) {
-      kanbanBoardCardReference.current?.focus();
-    }
-
-    // Refocus the card after it was discarded with the keyboard.
-    if (
-      !isActive &&
-      previousIsActiveReference.current &&
-      wasCancelledReference.current
-    ) {
-      kanbanBoardCardReference.current?.focus();
-      wasCancelledReference.current = false;
-    }
-
-    previousIsActiveReference.current = isActive;
-  }, [isActive, isEditingTitle]);
-
-  function handleBlur() {
-    flushSync(() => {
-      setIsEditingTitle(false);
-    });
-
-    kanbanBoardCardReference.current?.focus();
-  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const cardTitle = formData.get('cardTitle') as string;
     onUpdateCardTitle(card.id, cardTitle);
-    handleBlur();
+    setIsEditingTitle(false);
   }
 
-  return isEditingTitle ? (
-    <form onBlur={handleBlur} onSubmit={handleSubmit}>
-      <KanbanBoardCardTextarea
-        aria-label="Edit card title"
-        autoFocus
-        defaultValue={card.title}
-        name="cardTitle"
-        onFocus={event => event.target.select()}
-        onInput={event => {
-          const input = event.currentTarget as HTMLTextAreaElement;
-          if (/\S/.test(input.value)) {
-            // Clear the error message if input is valid
-            input.setCustomValidity('');
-          } else {
-            input.setCustomValidity(
-              'Card content cannot be empty or just whitespace.',
-            );
-          }
-        }}
-        onKeyDown={event => {
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
-          }
+  if (isEditingTitle) {
+    return (
+      <form onSubmit={handleSubmit}>
+        <Textarea
+          aria-label="Edit card title"
+          autoFocus
+          defaultValue={card.title}
+          name="cardTitle"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+            if (event.key === 'Escape') {
+              setIsEditingTitle(false);
+            }
+          }}
+          onBlur={() => setIsEditingTitle(false)}
+          placeholder="Edit card title ..."
+          required
+          className="min-h-min resize-none text-sm"
+        />
+      </form>
+    );
+  }
 
-          if (event.key === 'Escape') {
-            handleBlur();
-          }
-        }}
-        placeholder="Edit card title ..."
-        required
-      />
-    </form>
-  ) : (
-    <KanbanBoardCard
-      data={card}
-      isActive={isActive}
-      onBlur={onCardBlur}
-      onClick={() => setIsEditingTitle(true)}
-      onKeyDown={event => {
-        if (event.key === ' ') {
-          // Prevent the button "click" action on space because that should
-          // be used to pick up and move the card using the keyboard.
-          event.preventDefault();
-        }
-
-        if (event.key === 'Escape') {
-          // Mark that this card was cancelled.
-          wasCancelledReference.current = true;
-        }
-
-        onCardKeyDown(event, card.id);
-      }}
-      onTouchStart={(event) => {
-        pressHold.handleTouchStart(event.nativeEvent, card, kanbanBoardCardReference.current || undefined);
-      }}
-      onTouchMove={(event) => {
-        pressHold.handleTouchMove(event.nativeEvent);
-      }}
-      onTouchEnd={(event) => {
-        pressHold.handleTouchEnd(event.nativeEvent);
-      }}
-      onTouchCancel={() => {
-        pressHold.handleTouchCancel();
-      }}
-      ref={kanbanBoardCardReference}
-    >
-      <KanbanBoardCardDescription>{card.title}</KanbanBoardCardDescription>
-      <KanbanBoardCardButtonGroup disabled={isActive}>
-        <KanbanBoardCardButton
-          className="text-destructive"
+  return (
+    <div className="group relative">
+      <div onClick={() => setIsEditingTitle(true)} className="cursor-pointer">
+        <p className="text-sm leading-5 whitespace-pre-wrap">{card.title}</p>
+      </div>
+      
+      <div className="absolute top-1 right-1 z-40 hidden items-center group-hover:flex">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-5 text-destructive"
           onClick={() => onDeleteCard(card.id)}
-          tooltip="Delete card"
         >
-          <Trash2Icon />
-
+          <Trash2Icon className="size-3" />
           <span className="sr-only">Delete card</span>
-        </KanbanBoardCardButton>
-      </KanbanBoardCardButtonGroup>
-    </KanbanBoardCard>
+        </Button>
+      </div>
+    </div>
   );
 }
 
-function MyNewKanbanBoardCard({
-  column,
+// New card component
+function NewCardForm({
+  columnId,
   onAddCard,
-  scrollList,
 }: {
-  column: Column;
+  columnId: string;
   onAddCard: (columnId: string, cardContent: string) => void;
-  scrollList: () => void;
 }) {
   const [cardContent, setCardContent] = useState('');
-  const newCardButtonReference = useRef<HTMLButtonElement>(null);
-  const submitButtonReference = useRef<HTMLButtonElement>(null);
   const [showNewCardForm, setShowNewCardForm] = useState(false);
-
-  function handleAddCardClick() {
-    flushSync(() => {
-      setShowNewCardForm(true);
-    });
-
-    scrollList();
-  }
-
-  function handleCancelClick() {
-    flushSync(() => {
-      setShowNewCardForm(false);
-      setCardContent('');
-    });
-
-    newCardButtonReference.current?.focus();
-  }
-
-  function handleInputChange(event: ChangeEvent<HTMLTextAreaElement>) {
-    setCardContent(event.currentTarget.value);
-  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    flushSync(() => {
-      onAddCard(column.id, cardContent.trim());
-      setCardContent('');
-    });
-
-    scrollList();
+    onAddCard(columnId, cardContent.trim());
+    setCardContent('');
+    setShowNewCardForm(false);
   }
 
-  return showNewCardForm ? (
-    <>
-      <form
-        onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            handleCancelClick();
-          }
-        }}
-        onSubmit={handleSubmit}
-      >
-        <div className={kanbanBoardColumnListItemClassNames}>
-          <KanbanBoardCardTextarea
-            aria-label="New card content"
-            autoFocus
-            name="cardContent"
-            onChange={handleInputChange}
-            onInput={event => {
-              const input = event.currentTarget as HTMLTextAreaElement;
-              if (/\S/.test(input.value)) {
-                // Clear the error message if input is valid
-                input.setCustomValidity('');
-              } else {
-                input.setCustomValidity(
-                  'Card content cannot be empty or just whitespace.',
-                );
-              }
-            }}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                submitButtonReference.current?.click();
-              }
+  function handleCancel() {
+    setCardContent('');
+    setShowNewCardForm(false);
+  }
 
-              if (event.key === 'Escape') {
-                handleCancelClick();
-              }
-            }}
-            placeholder="New post ..."
-            required
-            value={cardContent}
-          />
-        </div>
-
-        <KanbanBoardColumnFooter>
-          <Button ref={submitButtonReference} size="sm" type="submit">
+  if (showNewCardForm) {
+    return (
+      <form onSubmit={handleSubmit}>
+        <Textarea
+          aria-label="New card content"
+          autoFocus
+          value={cardContent}
+          onChange={(e) => setCardContent(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+            if (event.key === 'Escape') {
+              handleCancel();
+            }
+          }}
+          onBlur={handleCancel}
+          placeholder="New card ..."
+          required
+          className="mb-2 min-h-min resize-none text-sm"
+        />
+        <div className="flex gap-2">
+          <Button size="sm" type="submit">
             Add
           </Button>
-
-          <Button
-            onClick={handleCancelClick}
-            size="sm"
-            variant="outline"
-            type="button"
-          >
+          <Button size="sm" variant="outline" type="button" onClick={handleCancel}>
             Cancel
           </Button>
-        </KanbanBoardColumnFooter>
+        </div>
       </form>
-    </>
-  ) : (
-    <KanbanBoardColumnFooter>
-      <KanbanBoardColumnButton
-        onClick={handleAddCardClick}
-        ref={newCardButtonReference}
-      >
-        <PlusIcon />
+    );
+  }
 
-        <span aria-hidden>New card</span>
-
-        <span className="sr-only">Add new card to {column.title}</span>
-      </KanbanBoardColumnButton>
-    </KanbanBoardColumnFooter>
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="w-full justify-start text-sm"
+      onClick={() => setShowNewCardForm(true)}
+    >
+      <PlusIcon className="size-4" />
+      New card
+    </Button>
   );
 }
 
-function MyNewKanbanBoardColumn({
+// New column component
+function NewColumnForm({
   onAddColumn,
 }: {
   onAddColumn: (columnTitle?: string) => void;
 }) {
   const [showEditor, setShowEditor] = useState(false);
-  const newColumnButtonReference = useRef<HTMLButtonElement>(null);
-  const inputReference = useRef<HTMLInputElement>(null);
-
-  function handleAddColumnClick() {
-    flushSync(() => {
-      setShowEditor(true);
-    });
-
-    onAddColumn();
-  }
-
-  function handleCancelClick() {
-    flushSync(() => {
-      setShowEditor(false);
-    });
-
-    newColumnButtonReference.current?.focus();
-  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const columnTitle = formData.get('columnTitle') as string;
     onAddColumn(columnTitle);
-    if (inputReference.current) {
-      inputReference.current.value = '';
-    }
+    setShowEditor(false);
   }
 
-  return showEditor ? (
-    <form
-      className={kanbanBoardColumnClassNames}
-      onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          handleCancelClick();
-        }
-      }}
-      onSubmit={handleSubmit}
-    >
-      <KanbanBoardColumnHeader>
-        <Input
-          aria-label="Column title"
-          autoFocus
-          name="columnTitle"
-          onKeyDown={event => {
-            if (event.key === 'Escape') {
-              handleCancelClick();
-            }
-          }}
-          placeholder="New column title ..."
-          ref={inputReference}
-          required
-        />
-      </KanbanBoardColumnHeader>
+  function handleCancel() {
+    setShowEditor(false);
+  }
 
-      <KanbanBoardColumnFooter>
-        <Button size="sm" type="submit">
-          Add
-        </Button>
-
-        <Button
-          onClick={handleCancelClick}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          Cancel
-        </Button>
-      </KanbanBoardColumnFooter>
-    </form>
-  ) : (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          onClick={handleAddColumnClick}
-          ref={newColumnButtonReference}
-          variant="outline"
-        >
-          <PlusIcon />
-
-          <span className="sr-only">Add column</span>
-        </Button>
-      </TooltipTrigger>
-
-      <TooltipContent>Add a new column to the board</TooltipContent>
-    </Tooltip>
-  );
-}
-
-// Main component that handles authentication
-export default function KanbanBoardDemo() {
-  const { user, loading } = useAuth();
-
-  if (loading) {
+  if (showEditor) {
     return (
-      <div className="h-screen flex items-center justify-center">
-        <div>Loading...</div>
+      <div className="w-80 flex-shrink-0 rounded-lg border p-3">
+        <form onSubmit={handleSubmit}>
+          <Input
+            aria-label="Column title"
+            autoFocus
+            name="columnTitle"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                handleCancel();
+              }
+            }}
+            onBlur={handleCancel}
+            placeholder="New column title ..."
+            required
+            className="mb-3"
+          />
+          <div className="flex gap-2">
+            <Button size="sm" type="submit">
+              Add
+            </Button>
+            <Button size="sm" variant="outline" type="button" onClick={handleCancel}>
+              Cancel
+            </Button>
+          </div>
+        </form>
       </div>
     );
   }
 
-  if (!user) {
-    return null; // AuthForm will be shown by App.tsx
-  }
-
   return (
-    <KanbanBoardProvider>
-      <MyKanbanBoard />
-    </KanbanBoardProvider>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="outline" onClick={() => setShowEditor(true)} className="w-80">
+          <PlusIcon className="size-4" />
+          <span className="ml-2">Add column</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Add a new column to the board</TooltipContent>
+    </Tooltip>
   );
 }
