@@ -69,49 +69,83 @@ interface UserHeaderProps {
 
 function UserHeader({ board, onUpdateBoardTitle }: UserHeaderProps) {
   const { user, signOut } = useAuth();
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
   return (
-    <div className="sticky top-0 z-50 p-2 sm:p-3 md:p-4">
-      <div className="mx-auto max-w-7xl">
-        <div className="flex items-center justify-between p-2 sm:p-3 md:p-4 bg-card/80 backdrop-blur-lg border rounded-xl shadow-lg">
-          {/* Left side - Board title */}
-          <div className="flex-1 min-w-0 mr-2">
-            {board ? (
-              <EditableTitle
-                title={board.title}
-                onSave={onUpdateBoardTitle}
-                className="text-base sm:text-lg md:text-xl font-semibold truncate"
-                placeholder="Enter board title"
-              />
-            ) : (
-              <h1 className="text-base sm:text-lg md:text-xl font-semibold">Loading...</h1>
-            )}
-          </div>
+    <>
+      {/* Mobile backdrop overlay */}
+      {isDropdownOpen && (
+        <div className="sm:hidden fixed inset-0 bg-black/20 backdrop-blur-sm z-[90]" />
+      )}
+      
+      <div className="sticky top-0 z-50 px-3 py-2 sm:p-4">
+        <div className="mx-auto max-w-7xl">
+          <div className="flex items-center justify-between px-3 py-2 sm:px-4 sm:py-3 bg-card/95 backdrop-blur-sm border rounded-lg shadow-sm">
+            {/* Left side - Board title */}
+            <div className="flex-1 min-w-0 mr-3">
+              {board ? (
+                <EditableTitle
+                  title={board.title}
+                  onSave={onUpdateBoardTitle}
+                  className="text-lg sm:text-xl md:text-2xl font-semibold truncate"
+                  placeholder="Enter board title"
+                />
+              ) : (
+                <h1 className="text-lg sm:text-xl md:text-2xl font-semibold">Loading...</h1>
+              )}
+            </div>
 
-          {/* Right side - User menu and theme toggle */}
-          <div className="flex items-center gap-1 sm:gap-2">
-            <ThemeToggle />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="px-2 sm:px-3">
-                  <UserIcon className="h-4 w-4" />
-                  <span className="ml-1 sm:ml-2 hidden sm:inline-block text-sm truncate max-w-20 md:max-w-32">
-                    {user?.email}
-                  </span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuLabel>My Account</DropdownMenuLabel>
-                <DropdownMenuItem onClick={signOut}>
-                  <LogOutIcon className="mr-2 h-4 w-4" />
-                  Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {/* Right side - User menu and theme toggle */}
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              
+              <DropdownMenu onOpenChange={setIsDropdownOpen}>
+                <DropdownMenuTrigger asChild>
+                  <Button 
+                    variant="ghost" 
+                    size="sm" 
+                    className="h-8 px-2 sm:h-9 sm:px-3 gap-2 min-w-0"
+                  >
+                    <UserIcon className="h-4 w-4 flex-shrink-0" />
+                    <span className="hidden sm:inline-block text-sm truncate max-w-24 lg:max-w-32">
+                      {user?.email}
+                    </span>
+                    <span className="sm:hidden text-xs">
+                      Account
+                    </span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent 
+                  align="end" 
+                  className="w-72 sm:w-48 z-[100] border shadow-2xl bg-card/95 backdrop-blur-md rounded-lg"
+                  sideOffset={12}
+                  avoidCollisions={true}
+                  collisionPadding={20}
+                >
+                  <div className="p-4 border-b">
+                    <div className="flex flex-col">
+                      <span className="font-semibold text-sm">My Account</span>
+                      <span className="text-xs text-muted-foreground truncate mt-1">
+                        {user?.email}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="p-2">
+                    <DropdownMenuItem 
+                      onClick={signOut} 
+                      className="text-sm py-3 px-3 rounded-md hover:bg-destructive/10 focus:bg-destructive/10"
+                    >
+                      <LogOutIcon className="mr-3 h-4 w-4" />
+                      Sign out
+                    </DropdownMenuItem>
+                  </div>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
