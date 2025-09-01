@@ -251,6 +251,11 @@ export default function AuthKanbanBoard() {
     loadData();
   }, [user]);
 
+  // Setup offline database connection listener
+  useEffect(() => {
+    // No offline connection listener needed for normal web app
+  }, []);
+
   // Handle data changes from drag and drop
   const handleDataChange = async (newCards: Card[]) => {
     setCards(newCards);
