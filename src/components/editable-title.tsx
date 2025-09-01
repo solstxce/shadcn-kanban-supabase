@@ -72,12 +72,12 @@ export function EditableTitle({ title, onSave, className, placeholder = "Enter t
       onClick={() => setIsEditing(true)}
       className={cn(
         "group inline-flex items-center gap-2 hover:bg-accent/50 rounded px-1 py-0.5 -mx-1 -my-0.5 transition-colors",
-        "text-left font-inherit text-inherit",
+        "text-left font-inherit text-inherit w-full min-w-0",
         className
       )}
     >
-      <span>{title}</span>
-      <PenIcon className="h-3 w-3 opacity-0 group-hover:opacity-50 transition-opacity" />
+      <span className="truncate flex-1 min-w-0">{title}</span>
+      <PenIcon className="h-3 w-3 opacity-0 group-hover:opacity-50 transition-opacity flex-shrink-0" />
     </button>
   );
 }

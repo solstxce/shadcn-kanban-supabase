@@ -38,12 +38,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  TooltipProvider,
-} from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 
@@ -65,9 +60,10 @@ type Column = {
 interface UserHeaderProps {
   board: Board | null;
   onUpdateBoardTitle: (title: string) => void;
+  onAddColumn: (columnTitle?: string) => void;
 }
 
-function UserHeader({ board, onUpdateBoardTitle }: UserHeaderProps) {
+function UserHeader({ board, onUpdateBoardTitle, onAddColumn }: UserHeaderProps) {
   const { user, signOut } = useAuth();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
@@ -82,21 +78,40 @@ function UserHeader({ board, onUpdateBoardTitle }: UserHeaderProps) {
         <div className="mx-auto max-w-7xl">
           <div className="flex items-center justify-between px-3 py-2 sm:px-4 sm:py-3 bg-card/95 backdrop-blur-sm border rounded-lg shadow-sm">
             {/* Left side - Board title */}
-            <div className="flex-1 min-w-0 mr-3">
+            <div className="flex-1 min-w-0 mr-3 max-w-[50%] sm:max-w-[60%] lg:max-w-none">
               {board ? (
                 <EditableTitle
                   title={board.title}
                   onSave={onUpdateBoardTitle}
-                  className="text-lg sm:text-xl md:text-2xl font-semibold truncate"
+                  className="text-lg sm:text-xl md:text-2xl font-semibold"
                   placeholder="Enter board title"
                 />
               ) : (
-                <h1 className="text-lg sm:text-xl md:text-2xl font-semibold">Loading...</h1>
+                <h1 className="text-lg sm:text-xl md:text-2xl font-semibold truncate">Loading...</h1>
               )}
             </div>
 
-            {/* Right side - User menu and theme toggle */}
+            {/* Right side - New Column, User menu and theme toggle */}
             <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onAddColumn()}
+                className="hidden sm:flex gap-2"
+              >
+                <PlusIcon className="h-4 w-4" />
+                New Column
+              </Button>
+              
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onAddColumn()}
+                className="sm:hidden p-2"
+              >
+                <PlusIcon className="h-4 w-4" />
+              </Button>
+              
               <ThemeToggle />
               
               <DropdownMenu onOpenChange={setIsDropdownOpen}>
@@ -368,11 +383,15 @@ export default function AuthKanbanBoard() {
 
   if (loading || !jsLoaded) {
     return (
-      <div className="min-h-screen bg-background">
-        <UserHeader board={board} onUpdateBoardTitle={handleUpdateBoardTitle} />
-        <div className="px-2 sm:px-4 md:px-6">
-          <div className="overflow-x-auto">
-            <div className="flex gap-4 pb-4 min-w-max">
+      <div className="h-screen flex flex-col bg-background">
+        <UserHeader 
+          board={board} 
+          onUpdateBoardTitle={handleUpdateBoardTitle}
+          onAddColumn={handleAddColumn}
+        />
+        <div className="flex-1 px-2 sm:px-4 md:px-6">
+          <div className="overflow-x-auto h-full">
+            <div className="flex gap-4 pb-4 min-w-max h-full">
               {Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="w-80 h-96 flex-shrink-0" />
               ))}
@@ -385,17 +404,21 @@ export default function AuthKanbanBoard() {
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen bg-background">
-        <UserHeader board={board} onUpdateBoardTitle={handleUpdateBoardTitle} />
+      <div className="h-screen flex flex-col bg-background">
+        <UserHeader 
+          board={board} 
+          onUpdateBoardTitle={handleUpdateBoardTitle}
+          onAddColumn={handleAddColumn}
+        />
         
-        <div className="px-2 sm:px-4 md:px-6">
-          <div className="overflow-x-auto">
-            <div className="pb-4 min-w-max">
+        <div className="flex-1 px-2 sm:px-4 md:px-6 overflow-hidden">
+          <div className="overflow-x-auto h-full">
+            <div className="pb-4 min-w-max h-full">
               <KanbanProvider
                 columns={columns}
                 data={cards}
                 onDataChange={handleDataChange}
-                className="flex gap-4 min-w-max"
+                className="flex gap-4 min-w-max h-full"
               >
                 {(column) => (
                   <KanbanBoard key={column.id} id={column.id} className="w-80 flex-shrink-0">
@@ -428,10 +451,6 @@ export default function AuthKanbanBoard() {
                   </KanbanBoard>
                 )}
               </KanbanProvider>
-              
-              <div className="inline-block ml-4">
-                <NewColumnForm onAddColumn={handleAddColumn} />
-              </div>
             </div>
           </div>
         </div>
@@ -670,69 +689,5 @@ function NewCardForm({
       <PlusIcon className="size-4" />
       New card
     </Button>
-  );
-}
-
-// New column component
-function NewColumnForm({
-  onAddColumn,
-}: {
-  onAddColumn: (columnTitle?: string) => void;
-}) {
-  const [showEditor, setShowEditor] = useState(false);
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const columnTitle = formData.get('columnTitle') as string;
-    onAddColumn(columnTitle);
-    setShowEditor(false);
-  }
-
-  function handleCancel() {
-    setShowEditor(false);
-  }
-
-  if (showEditor) {
-    return (
-      <div className="w-80 flex-shrink-0 rounded-lg border p-3">
-        <form onSubmit={handleSubmit}>
-          <Input
-            aria-label="Column title"
-            autoFocus
-            name="columnTitle"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                handleCancel();
-              }
-            }}
-            onBlur={handleCancel}
-            placeholder="New column title ..."
-            required
-            className="mb-3"
-          />
-          <div className="flex gap-2">
-            <Button size="sm" type="submit">
-              Add
-            </Button>
-            <Button size="sm" variant="outline" type="button" onClick={handleCancel}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      </div>
-    );
-  }
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button variant="outline" onClick={() => setShowEditor(true)} className="w-80">
-          <PlusIcon className="size-4" />
-          <span className="ml-2">Add column</span>
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>Add a new column to the board</TooltipContent>
-    </Tooltip>
   );
 }
